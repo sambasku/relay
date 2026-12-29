@@ -1,37 +1,43 @@
+<p align="center">
+  <img src="assets/logo/sambasku-v2.svg" alt="SambasKu" width="160" />
+</p>
+
 # Relay SambasKu
 
-Penerus posisi pemain, ditulis dengan Rust. API SambasKu hanya memberi tiket. Relay ini jalan di VPS lewat Docker.
+Layanan kecil yang menjaga pemain tetap saling melihat saat main bersama di SambasKu. Ditulis dengan Rust, jalan di VPS lewat Docker.
 
-Modul: `city` isi kota, `ticket` verifikasi, `hub` aturan main, `session` soket, `protocol` bentuk pesan, `main` hanya menyalakan.
+API SambasKu hanya mengeluarkan tiket masuk. Relay yang meneruskan kehadiran pemain. Posisi tidak disimpan ke database.
 
-Batas yang sudah disepakati: 50 pemain, tiap pemain melihat 10 orang terdekat.
+Saat ini dipakai satu permainan. Nanti bisa dipakai permainan lain tanpa ganti nama layanan.
 
-Alamat publik:
+## Alamat
 
 | Flavor | Relay | API |
 | --- | --- | --- |
 | Staging | `wss://relay-sambasku.iamutaki.com` | `https://sambasku-staging.iamutaki.com` |
 | Produksi | `wss://relay.sambasku.com` | `https://api.sambasku.com` |
 
-SambasKu membaca alamat itu dari `Env` sesuai flavor, lalu mengirimnya ke Godot saat game dibuka. Godot tidak menyimpan daftar host. Argumen kosong = game jalan offline. DNS relay: record `A` DNS only ke VPS, TLS lewat Nginx Proxy Manager.
+Aplikasi membaca alamat itu sesuai flavor. Argumen kosong = main sendiri, tanpa jaringan.
 
-Protokol: klien membuka `GET /ws`, pesan pertama `{"t":"hello","ticket":"..."}`. Relay menjawab `welcome`, `full`, atau `bad`. Posisi dikirim `{"t":"pose",...}`. Tiap 100 ms relay mengirim `near` berisi paling banyak 10 pemain terdekat. Diam lebih dari 5 detik mengeluarkan pemain. Pemain ke-51 dapat `full` dan tetap main sendiri.
+DNS relay: record `A` DNS only ke VPS. TLS di Nginx Proxy Manager. Port Docker hanya di `127.0.0.1`.
 
-Kunci publik tiket ada di `.env` host (`TICKET_PUBLIC_KEY`), bukan di repo. Relay tidak pegang kunci privat. Isi dari `JWT_PUBLIC_KEY` API flavor yang sama:
+## Kunci
+
+Relay hanya memverifikasi tiket. Kunci privat tetap di API.
+
+Isi `.env` host dari `JWT_PUBLIC_KEY` API flavor yang sama. Jangan taruh kunci itu di repo.
 
 ```bash
-# lokal, API laptop
+# lokal
 ./scripts/write-ticket-env.sh ../api/.env
 
-# deploy: pakai env API yang menandatangani tiket flavor itu
-./scripts/write-ticket-env.sh ../docs/env/env_app/staging-sambasku-api.env .env.staging
-./scripts/write-ticket-env.sh ../docs/env/env_app/prod-sambasku-api.env .env.production
-
-# di VPS
+# di VPS, pakai .env API yang sedang menandatangani tiket
 ./scripts/write-ticket-env.sh ~/docker/sambasku-api/.env ~/docker/sambasku-relay/.env
 ```
 
-Tiket wajib RS256, audience `sambasku-relay`, dan `jti` sekali pakai. Soket dibatasi 80, pesan 2 KB, pose di luar batas peta dibuang. Port Docker hanya di `127.0.0.1`; TLS di Nginx Proxy Manager.
+Contoh kosong ada di `.env.example`.
+
+## Jalan lokal
 
 ```bash
 cargo test
@@ -41,22 +47,19 @@ curl -s http://127.0.0.1:8787/health
 
 ## Rilis image
 
-Satu image: `ghcr.io/sambasku/relay`. Pola sama API: tes dan rilis staging dari branch `staging`; produksi dari tag semver polos.
+Satu image: `ghcr.io/sambasku/relay`.
 
 | Pemicu | Image |
 | --- | --- |
-| Push branch `staging` | `:staging` + `:sha-…` setelah `cargo test` |
-| Tag `v0.1.2` | `:v0.1.2` + `:production` + `:sha-…` |
-| Manual Docker GHCR | `:staging` + `:manual` + `:sha-…` |
+| Push branch `staging` | `:staging` setelah tes |
+| Tag `v0.1.2` | `:v0.1.2` + `:production` |
 
 ```bash
-# Staging
 git checkout staging
 git push origin staging
 
-# Produksi
 git tag v0.1.2
 git push origin v0.1.2
 ```
 
-Tag `v*-staging` ditolak. Produksi tidak menimpa `:staging`. Compose default memakai `:staging`; VPS produksi pin `:production` atau `:v0.1.2`. Package GHCR di-set Public sekali supaya pull tanpa PAT. `.env` host tetap diisi operator, tidak masuk image.
+Compose default memakai `:staging`. Produksi pin `:production` atau `:v0.1.2`. Package GHCR di-set Public sekali supaya pull tanpa PAT.
