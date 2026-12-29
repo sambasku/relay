@@ -1,4 +1,4 @@
-//! Satu kota di memori. Tidak ada database.
+//! Isi satu kota di memori. Tidak ada database. Daftar kota ada di hub.rs.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -7,6 +7,8 @@ pub const MAX_PLAYERS: usize = 50;
 pub const NEAREST: usize = 10;
 pub const STALE: Duration = Duration::from_secs(5);
 pub const NAME_MAX: usize = 24;
+pub const CHAT_MAX: usize = 120;
+pub const CHAT_GAP: Duration = Duration::from_millis(800);
 const MAP_LIMIT: f32 = 500.0;
 const HEIGHT_MIN: f32 = -20.0;
 const HEIGHT_MAX: f32 = 80.0;
@@ -27,11 +29,19 @@ pub struct Peer {
     pub pose: Pose,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatLine {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+}
+
 struct Player {
     name: String,
     guest_no: Option<u8>,
     pose: Pose,
     seen: Instant,
+    last_chat: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -63,6 +73,7 @@ impl City {
                 guest_no,
                 pose: Pose { x: 0.0, y: 0.0, h: 0.0, yaw: 0.0, jump: false },
                 seen: now,
+                last_chat: None,
             },
         );
         Ok(name)
@@ -82,6 +93,25 @@ impl City {
         player.pose = pose;
         player.seen = now;
         true
+    }
+
+    /// Chat publik kota. Kosong, terlalu cepat, atau pemain hilang = ditolak.
+    pub fn say(&mut self, id: &str, raw: &str, now: Instant) -> Option<ChatLine> {
+        let text = sanitize_chat(raw)?;
+        let player = self.players.get_mut(id)?;
+        if player
+            .last_chat
+            .is_some_and(|prev| now.duration_since(prev) < CHAT_GAP)
+        {
+            return None;
+        }
+        player.last_chat = Some(now);
+        player.seen = now;
+        Some(ChatLine {
+            id: id.to_string(),
+            name: player.name.clone(),
+            text,
+        })
     }
 
     pub fn drop_stale(&mut self, now: Instant) -> Vec<String> {
@@ -154,6 +184,22 @@ fn clean_name(raw: Option<String>) -> String {
     }
 }
 
+pub fn sanitize_chat(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(CHAT_MAX)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 pub fn sanitize_pose(pose: Pose) -> Option<Pose> {
     if ![pose.x, pose.y, pose.h, pose.yaw].iter().all(|v| v.is_finite()) {
         return None;
@@ -200,6 +246,29 @@ mod tests {
             .join("w".into(), Some("\n\t".into()), false, Instant::now())
             .unwrap();
         assert_eq!(blank, "Pemain");
+    }
+
+    #[test]
+    fn chat_dibersihkan_dan_dibatasi() {
+        assert_eq!(sanitize_chat("  halo   kota  ").as_deref(), Some("halo kota"));
+        assert_eq!(sanitize_chat("\n\t").as_deref(), None);
+        assert_eq!(sanitize_chat("").as_deref(), None);
+        let long = "a".repeat(CHAT_MAX + 8);
+        assert_eq!(sanitize_chat(&long).unwrap().chars().count(), CHAT_MAX);
+    }
+
+    #[test]
+    fn chat_terlalu_cepat_ditolak() {
+        let mut city = City::default();
+        let now = Instant::now();
+        city.join("me".into(), Some("Siti".into()), false, now).unwrap();
+        let first = city.say("me", "hai", now).unwrap();
+        assert_eq!(first.name, "Siti");
+        assert_eq!(first.text, "hai");
+        assert!(city.say("me", "lagi", now + Duration::from_millis(200)).is_none());
+        assert!(city.say("me", "lagi", now + CHAT_GAP).is_some());
+        assert!(city.say("hilang", "hai", now).is_none());
+        assert!(city.say("me", "   ", now + CHAT_GAP + CHAT_GAP).is_none());
     }
 
     #[test]

@@ -22,15 +22,16 @@ async fn main() {
     let public_pem = std::env::var("TICKET_PUBLIC_KEY")
         .unwrap_or_default()
         .replace("\\n", "\n");
+    let cities = std::env::var("CITIES").unwrap_or_default();
     let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
         .await
         .expect("port relay tidak bisa dibuka");
     println!("{}", json!({"msg": "relay siap", "port": port, "tiket": !public_pem.is_empty()}));
-    axum::serve(listener, app(public_pem)).await.expect("relay berhenti");
+    axum::serve(listener, app(public_pem, &cities)).await.expect("relay berhenti");
 }
 
-fn app(public_pem: String) -> Router {
-    let hub = Hub::new(public_pem);
+fn app(public_pem: String, cities: &str) -> Router {
+    let hub = Hub::new(public_pem, cities);
     let sweeper = hub.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -72,7 +73,7 @@ mod tests {
 
     #[tokio::test]
     async fn health_menjawab_ok() {
-        let response = app(String::new())
+        let response = app(String::new(), "")
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())
             .await
             .unwrap();

@@ -10,6 +10,8 @@ The SambasKu API only issues an entry ticket. The relay forwards player presence
 
 It currently serves one game. Other games can use the same service later without renaming it.
 
+Each city is its own room: players, chat, and the 50-player limit are never shared between cities. The game sends its city in the first message. Without one, the player enters the first city in the list.
+
 The app reads the relay address from flavor config. Without that address, the game runs offline.
 
 ## Keys
@@ -27,6 +29,14 @@ Fill the host `.env` from the matching API `JWT_PUBLIC_KEY`. Do not put that key
 ```
 
 An empty template is in `.env.example`.
+
+## Cities
+
+Set `CITIES` in the host `.env` to a comma-separated list, then restart. The first one is the default. Empty means `sambas`. Unknown cities are rejected.
+
+```bash
+CITIES=sambas,singkawang
+```
 
 ## Local run
 
