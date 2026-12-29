@@ -1,3 +1,4 @@
+# Staging: :staging. Produksi: ganti ke :production atau pin :vX.Y.Z
 services:
   relay:
     image: ghcr.io/sambasku/relay:staging
@@ -7,5 +8,8 @@ services:
     cpus: 0.5
     ports:
       - "127.0.0.1:8787:8787"
+    env_file:
+      - path: .env
+        required: false
     environment:
       PORT: "8787"

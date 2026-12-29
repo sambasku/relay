@@ -1,0 +1,163 @@
+name: Docker GHCR
+
+# Satu image: ghcr.io/sambasku/relay
+#
+# Staging: push branch `staging` → deploy-staging.yml (test → :staging).
+#   Workflow ini tidak merilis staging. Tag v*-staging ditolak.
+#
+# Produksi:
+#   git tag v0.1.2 && git push origin v0.1.2
+#   → cargo test → :v0.1.2 + :production + :sha-…
+#   Cargo.toml di image = 0.1.2
+#   TIDAK menulis :staging
+#
+# Manual:
+#   Actions → Docker GHCR → workflow_dispatch
+#   → :staging + :manual + :sha (tanpa test; iterate cepat saja)
+#
+# Sync Cargo.toml hanya di runner CI (tidak di-commit balik).
+# Package visibility Public (sekali) supaya pull tanpa PAT.
+
+on:
+  push:
+    tags:
+      # Semver polos saja (prod). Staging = branch push, bukan tag.
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-ghcr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+  RUST_VERSION: "1.101.0"
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
+      version: ${{ steps.channel.outputs.version }}
+    steps:
+      - name: Klasifikasi tag (production | manual)
+        id: channel
+        run: |
+          set -euo pipefail
+          REF="${GITHUB_REF_NAME:-}"
+          EVENT="${GITHUB_EVENT_NAME}"
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "channel=manual" >> "$GITHUB_OUTPUT"
+            echo "version=" >> "$GITHUB_OUTPUT"
+            echo "Manual dispatch: image :staging + :manual + :sha (tidak ubah Cargo.toml)"
+            exit 0
+          fi
+
+          if [[ "$REF" == v*-staging ]]; then
+            echo "::error::Tag staging dihapus dari pipeline. Push/merge ke branch staging."
+            exit 1
+          fi
+
+          if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            VERSION="${REF#v}"
+            echo "channel=production" >> "$GITHUB_OUTPUT"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "Channel=production tag=${REF} Cargo.toml=${VERSION}"
+            exit 0
+          fi
+
+          echo "Tag tidak dikenali: ${REF}"
+          echo "Staging: push branch staging. Prod: tag v0.1.2 (semver polos)."
+          exit 1
+
+  test:
+    needs: classify
+    if: needs.classify.outputs.channel == 'production'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo test --locked
+
+  build-push:
+    needs: [classify, test]
+    if: |
+      always() &&
+      needs.classify.result == 'success' &&
+      (needs.classify.outputs.channel == 'manual' || needs.test.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sync Cargo.toml version dari git tag
+        if: needs.classify.outputs.version != ''
+        env:
+          VERSION: ${{ needs.classify.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "VERSION tidak valid: ${VERSION}"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os, pathlib, re
+          version = os.environ["VERSION"]
+          cargo = pathlib.Path("Cargo.toml")
+          text = cargo.read_text()
+          new, n = re.subn(r'(?m)^version = "[^"]+"', f'version = "{version}"', text, count=1)
+          if n != 1:
+              raise SystemExit("version Cargo.toml tidak ketemu")
+          cargo.write_text(new)
+          lock = pathlib.Path("Cargo.lock")
+          lock_text = lock.read_text()
+          lock_new, n = re.subn(
+              r'(?m)(name = "sambasku-relay"\nversion = ")[^"]+(")',
+              rf'\g<1>{version}\2',
+              lock_text,
+              count=1,
+          )
+          if n != 1:
+              raise SystemExit("version Cargo.lock tidak ketemu")
+          lock.write_text(lock_new)
+          print(f"Cargo.toml/Cargo.lock version → {version}")
+          PY
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=ref,event=tag
+            type=sha,prefix=sha-,format=short
+            type=raw,value=staging,enable=${{ needs.classify.outputs.channel == 'manual' }}
+            type=raw,value=production,enable=${{ needs.classify.outputs.channel == 'production' }}
+            type=raw,value=manual,enable=${{ needs.classify.outputs.channel == 'manual' }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false

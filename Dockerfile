@@ -1,4 +1,4 @@
-# Runtime relay Bejanjang Lok. Versi dikunci, jangan latest.
+# Runtime relay SambasKu. Versi dikunci, jangan latest.
 FROM rust:1.101.0-alpine AS build
 WORKDIR /src
 RUN apk add --no-cache musl-dev
@@ -8,8 +8,8 @@ RUN cargo build --release
 
 FROM alpine:3.21
 RUN adduser -D -H relay
-COPY --from=build /src/target/release/bejanjang-relay /usr/local/bin/bejanjang-relay
+COPY --from=build /src/target/release/sambasku-relay /usr/local/bin/sambasku-relay
 USER relay
 ENV PORT=8787
 EXPOSE 8787
-CMD ["bejanjang-relay"]
+CMD ["sambasku-relay"]
