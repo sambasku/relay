@@ -2,42 +2,33 @@
   <img src="assets/logo/sambasku-v2.svg" alt="SambasKu" width="160" />
 </p>
 
-# Relay SambasKu
+# SambasKu Relay
 
-Layanan kecil yang menjaga pemain tetap saling melihat saat main bersama di SambasKu. Ditulis dengan Rust, jalan di VPS lewat Docker.
+A small service that lets players see each other while playing together in SambasKu. Written in Rust and run on a VPS with Docker.
 
-API SambasKu hanya mengeluarkan tiket masuk. Relay yang meneruskan kehadiran pemain. Posisi tidak disimpan ke database.
+The SambasKu API only issues an entry ticket. The relay forwards player presence. Positions are not stored in a database.
 
-Saat ini dipakai satu permainan. Nanti bisa dipakai permainan lain tanpa ganti nama layanan.
+It currently serves one game. Other games can use the same service later without renaming it.
 
-## Alamat
+The app reads the relay address from flavor config. Without that address, the game runs offline.
 
-| Flavor | Relay | API |
-| --- | --- | --- |
-| Staging | `wss://relay-sambasku.iamutaki.com` | `https://sambasku-staging.iamutaki.com` |
-| Produksi | `wss://relay.sambasku.com` | `https://api.sambasku.com` |
+## Keys
 
-Aplikasi membaca alamat itu sesuai flavor. Argumen kosong = main sendiri, tanpa jaringan.
+The relay only verifies tickets. The private key stays on the API.
 
-DNS relay: record `A` DNS only ke VPS. TLS di Nginx Proxy Manager. Port Docker hanya di `127.0.0.1`.
-
-## Kunci
-
-Relay hanya memverifikasi tiket. Kunci privat tetap di API.
-
-Isi `.env` host dari `JWT_PUBLIC_KEY` API flavor yang sama. Jangan taruh kunci itu di repo.
+Fill the host `.env` from the matching API `JWT_PUBLIC_KEY`. Do not put that key in the repo.
 
 ```bash
-# lokal
+# local
 ./scripts/write-ticket-env.sh ../api/.env
 
-# di VPS, pakai .env API yang sedang menandatangani tiket
+# on the VPS, use the API .env that currently signs tickets
 ./scripts/write-ticket-env.sh ~/docker/sambasku-api/.env ~/docker/sambasku-relay/.env
 ```
 
-Contoh kosong ada di `.env.example`.
+An empty template is in `.env.example`.
 
-## Jalan lokal
+## Local run
 
 ```bash
 cargo test
@@ -45,13 +36,13 @@ cargo run
 curl -s http://127.0.0.1:8787/health
 ```
 
-## Rilis image
+## Image release
 
-Satu image: `ghcr.io/sambasku/relay`.
+One image: `ghcr.io/sambasku/relay`.
 
-| Pemicu | Image |
+| Trigger | Image |
 | --- | --- |
-| Push branch `staging` | `:staging` setelah tes |
+| Push `staging` branch | `:staging` after tests |
 | Tag `v0.1.2` | `:v0.1.2` + `:production` |
 
 ```bash
@@ -62,4 +53,4 @@ git tag v0.1.2
 git push origin v0.1.2
 ```
 
-Compose default memakai `:staging`. Produksi pin `:production` atau `:v0.1.2`. Package GHCR di-set Public sekali supaya pull tanpa PAT.
+Compose defaults to `:staging`. Production pins `:production` or `:v0.1.2`. Set the GHCR package to Public once so pulls work without a PAT.
