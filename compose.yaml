@@ -1,0 +1,11 @@
+services:
+  relay:
+    image: ghcr.io/sambasku/relay:staging
+    build: .
+    restart: unless-stopped
+    mem_limit: 384m
+    cpus: 0.5
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      PORT: "8787"
